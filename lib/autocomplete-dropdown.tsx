@@ -10,6 +10,10 @@ type AutocompleteDropdownProps = {
   isOpen: boolean;
   onSelect: (suggestion: string) => void;
   onHighlight: (index: number) => void;
+  /** Called when a touch or pen goes down on a suggestion, before any blur it may cause. */
+  onTouchPressOnSuggestion?: () => void;
+  /** Called when the browser cancels that touch (e.g. it became a scroll). */
+  onTouchCancelOnSuggestion?: () => void;
 };
 
 export function AutocompleteDropdown({
@@ -19,6 +23,8 @@ export function AutocompleteDropdown({
   isOpen,
   onSelect,
   onHighlight,
+  onTouchPressOnSuggestion,
+  onTouchCancelOnSuggestion,
 }: AutocompleteDropdownProps) {
   const suggestions = useMemo(
     () => getSuggestions(inputValue, frequency),
@@ -35,6 +41,8 @@ export function AutocompleteDropdown({
       className="absolute left-0 right-0 top-full z-50 mt-1 max-h-[250px] overflow-y-auto rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] shadow-brand-lg"
       role="listbox"
       aria-label="Item suggestions"
+      // Clicking the list's scrollbar shouldn't blur the input and close it
+      onMouseDown={(e) => e.preventDefault()}
     >
       {suggestions.map((suggestion, index) => (
         <button
@@ -42,11 +50,20 @@ export function AutocompleteDropdown({
           type="button"
           role="option"
           aria-selected={index === highlightedIndex}
-          // Prevent the input from blurring before click fires. On mobile,
-          // buttons don't receive focus on tap, so relatedTarget is null in
-          // the input's onBlur — which would close the dropdown and unmount
-          // this button before onClick could run.
-          onPointerDown={(e) => e.preventDefault()}
+          // Keep the input focused (and the on-screen keyboard up) through the
+          // tap. Chrome honors this, but iOS Safari still moves focus off the
+          // input when it synthesizes the click, so the page also has to
+          // ignore that blur (see onTouchPressOnSuggestion). Mouse presses
+          // keep focus via the mousedown handler below, so they skip that.
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (e.pointerType !== "mouse") onTouchPressOnSuggestion?.();
+          }}
+          onPointerCancel={(e) => {
+            if (e.pointerType !== "mouse") onTouchCancelOnSuggestion?.();
+          }}
+          // Some browsers still fire mousedown after a cancelled pointerdown.
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => onSelect(suggestion)}
           onMouseEnter={() => onHighlight(index)}
           className={`w-full px-5 py-3 text-left text-base transition-colors duration-75 first:rounded-t-xl last:rounded-b-xl ${
