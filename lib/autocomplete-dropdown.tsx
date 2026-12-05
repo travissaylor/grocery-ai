@@ -41,6 +41,8 @@ export function AutocompleteDropdown({
       className="absolute left-0 right-0 top-full z-50 mt-1 max-h-[250px] overflow-y-auto rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] shadow-brand-lg"
       role="listbox"
       aria-label="Item suggestions"
+      // Clicking the list's scrollbar shouldn't blur the input and close it
+      onMouseDown={(e) => e.preventDefault()}
     >
       {suggestions.map((suggestion, index) => (
         <button

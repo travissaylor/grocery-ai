@@ -51,7 +51,7 @@ import {
 // before the dropdown closes anyway.
 const SUGGESTION_TAP_BLUR_GRACE_MS = 300;
 
-const PASTE_TOO_LONG_MESSAGE =`That list is too long (max ${MAX_PASTE_CHARS.toLocaleString("en-US")} characters)`;
+const PASTE_TOO_LONG_MESSAGE = `That list is too long (max ${MAX_PASTE_CHARS.toLocaleString("en-US")} characters)`;
 
 function loadPendingCategorizations(): PendingCategorization[] {
   if (typeof window === "undefined") return [];
@@ -163,6 +163,7 @@ export default function Home() {
     }
   };
   const closeDropdown = () => {
+    suggestionTapInProgressRef.current = false;
     setIsDropdownOpen(false);
     setHighlightedIndex(-1);
   };
@@ -223,10 +224,12 @@ export default function Home() {
   // so swiping the page doesn't dismiss the suggestions.
   useEffect(() => {
     const handlePointerUpOutside = (event: PointerEvent) => {
+      if (!event.isPrimary) return;
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node)
       ) {
+        suggestionTapInProgressRef.current = false;
         setIsDropdownOpen(false);
         setHighlightedIndex(-1);
       }
@@ -427,6 +430,8 @@ export default function Home() {
     );
     if (duplicate) {
       setDuplicateWarning(`'${duplicate.name}' is already on your list`);
+      // The open dropdown would cover the warning below the input
+      closeDropdown();
       return;
     }
 
@@ -906,7 +911,7 @@ export default function Home() {
                   clearSuggestionBlurTimer();
                   suggestionBlurTimerRef.current = setTimeout(() => {
                     suggestionBlurTimerRef.current = null;
-                    if (document.activeElement !== inputRef.current) closeDropdown();
+                    if (!containerRef.current?.contains(document.activeElement)) closeDropdown();
                   }, SUGGESTION_TAP_BLUR_GRACE_MS);
                   return;
                 }
