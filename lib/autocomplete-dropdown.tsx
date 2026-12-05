@@ -10,10 +10,10 @@ type AutocompleteDropdownProps = {
   isOpen: boolean;
   onSelect: (suggestion: string) => void;
   onHighlight: (index: number) => void;
-  /** Called when a pointer goes down on a suggestion, before any blur it may cause. */
-  onPointerDownOnSuggestion?: () => void;
-  /** Called when the browser cancels that pointer (e.g. the touch became a scroll). */
-  onPointerCancelOnSuggestion?: () => void;
+  /** Called when a touch or pen goes down on a suggestion, before any blur it may cause. */
+  onTouchPressOnSuggestion?: () => void;
+  /** Called when the browser cancels that touch (e.g. it became a scroll). */
+  onTouchCancelOnSuggestion?: () => void;
 };
 
 export function AutocompleteDropdown({
@@ -23,8 +23,8 @@ export function AutocompleteDropdown({
   isOpen,
   onSelect,
   onHighlight,
-  onPointerDownOnSuggestion,
-  onPointerCancelOnSuggestion,
+  onTouchPressOnSuggestion,
+  onTouchCancelOnSuggestion,
 }: AutocompleteDropdownProps) {
   const suggestions = useMemo(
     () => getSuggestions(inputValue, frequency),
@@ -51,12 +51,15 @@ export function AutocompleteDropdown({
           // Keep the input focused (and the on-screen keyboard up) through the
           // tap. Chrome honors this, but iOS Safari still moves focus off the
           // input when it synthesizes the click, so the page also has to
-          // ignore that blur (see onPointerDownOnSuggestion).
+          // ignore that blur (see onTouchPressOnSuggestion). Mouse presses
+          // keep focus via the mousedown handler below, so they skip that.
           onPointerDown={(e) => {
             e.preventDefault();
-            onPointerDownOnSuggestion?.();
+            if (e.pointerType !== "mouse") onTouchPressOnSuggestion?.();
           }}
-          onPointerCancel={() => onPointerCancelOnSuggestion?.()}
+          onPointerCancel={(e) => {
+            if (e.pointerType !== "mouse") onTouchCancelOnSuggestion?.();
+          }}
           // Some browsers still fire mousedown after a cancelled pointerdown.
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onSelect(suggestion)}
