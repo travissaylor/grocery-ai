@@ -10,6 +10,10 @@ type AutocompleteDropdownProps = {
   isOpen: boolean;
   onSelect: (suggestion: string) => void;
   onHighlight: (index: number) => void;
+  /** Called when a pointer goes down on a suggestion, before any blur it may cause. */
+  onPointerDownOnSuggestion?: () => void;
+  /** Called when the browser cancels that pointer (e.g. the touch became a scroll). */
+  onPointerCancelOnSuggestion?: () => void;
 };
 
 export function AutocompleteDropdown({
@@ -19,6 +23,8 @@ export function AutocompleteDropdown({
   isOpen,
   onSelect,
   onHighlight,
+  onPointerDownOnSuggestion,
+  onPointerCancelOnSuggestion,
 }: AutocompleteDropdownProps) {
   const suggestions = useMemo(
     () => getSuggestions(inputValue, frequency),
@@ -42,11 +48,17 @@ export function AutocompleteDropdown({
           type="button"
           role="option"
           aria-selected={index === highlightedIndex}
-          // Prevent the input from blurring before click fires. On mobile,
-          // buttons don't receive focus on tap, so relatedTarget is null in
-          // the input's onBlur — which would close the dropdown and unmount
-          // this button before onClick could run.
-          onPointerDown={(e) => e.preventDefault()}
+          // Keep the input focused (and the on-screen keyboard up) through the
+          // tap. Chrome honors this, but iOS Safari still moves focus off the
+          // input when it synthesizes the click, so the page also has to
+          // ignore that blur (see onPointerDownOnSuggestion).
+          onPointerDown={(e) => {
+            e.preventDefault();
+            onPointerDownOnSuggestion?.();
+          }}
+          onPointerCancel={() => onPointerCancelOnSuggestion?.()}
+          // Some browsers still fire mousedown after a cancelled pointerdown.
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => onSelect(suggestion)}
           onMouseEnter={() => onHighlight(index)}
           className={`w-full px-5 py-3 text-left text-base transition-colors duration-75 first:rounded-t-xl last:rounded-b-xl ${

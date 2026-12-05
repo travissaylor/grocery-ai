@@ -47,7 +47,11 @@ import {
   ParseListError,
 } from "@/lib/parse-list";
 
-const PASTE_TOO_LONG_MESSAGE = `That list is too long (max ${MAX_PASTE_CHARS.toLocaleString("en-US")} characters)`;
+// How long a blur caused by tapping a suggestion waits for that tap's click
+// before the dropdown closes anyway.
+const SUGGESTION_TAP_BLUR_GRACE_MS = 300;
+
+const PASTE_TOO_LONG_MESSAGE =`That list is too long (max ${MAX_PASTE_CHARS.toLocaleString("en-US")} characters)`;
 
 function loadPendingCategorizations(): PendingCategorization[] {
   if (typeof window === "undefined") return [];
@@ -146,6 +150,10 @@ export default function Home() {
   const [isAddingList, setIsAddingList] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  // True between a pointerdown on a suggestion and its click. iOS Safari blurs
+  // the input during that window even though pointerdown was cancelled; closing
+  // the dropdown on that blur would unmount the suggestion before its click.
+  const suggestionTapInProgressRef = useRef(false);
   const isOnline = useOnlineStatus();
 
   // Sync items from the active list when switching lists
@@ -197,9 +205,10 @@ export default function Home() {
     setItemFrequency(aggregated);
   }, [lists]);
 
-  // Handle click outside to close dropdown
+  // Handle click/tap outside to close dropdown. pointerdown rather than
+  // mousedown: mobile browsers skip mousedown for taps on non-interactive areas.
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
+    const handlePointerDownOutside = (event: PointerEvent) => {
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node)
@@ -209,8 +218,8 @@ export default function Home() {
       }
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("pointerdown", handlePointerDownOutside);
+    return () => document.removeEventListener("pointerdown", handlePointerDownOutside);
   }, []);
 
   // Auto-dismiss toast after 5 seconds (resets on new deletions)
@@ -542,7 +551,16 @@ export default function Home() {
   };
 
   const handleSuggestionSelect = (suggestion: string) => {
+    suggestionTapInProgressRef.current = false;
+    // iOS may have blurred the input during the tap; bring focus (and the
+    // keyboard) back even if addItem bails out on a duplicate.
+    inputRef.current?.focus();
     addItem(suggestion);
+  };
+
+  const closeDropdown = () => {
+    setIsDropdownOpen(false);
+    setHighlightedIndex(-1);
   };
 
   const handleHighlightChange = (index: number) => {
@@ -868,16 +886,30 @@ export default function Home() {
                     setIsDropdownOpen(true);
                   }
                 }}
-                onBlur={(e) => {
-                  // Close dropdown if focus leaves the container (e.g., tabbing away)
-                  // But keep open if clicking on a suggestion (relatedTarget is in container)
-                  if (
-                    !containerRef.current ||
-                    !containerRef.current.contains(e.relatedTarget as Node)
-                  ) {
-                    setIsDropdownOpen(false);
-                    setHighlightedIndex(-1);
+                onClick={() => {
+                  // Tapping outside can close the dropdown without blurring the
+                  // input (mobile), so a tap on the still-focused input reopens it
+                  if (inputValue.length >= 2) {
+                    setIsDropdownOpen(true);
                   }
+                }}
+                onBlur={(e) => {
+                  // Keep open if focus moved into the container (e.g., a focused suggestion)
+                  if (containerRef.current?.contains(e.relatedTarget as Node)) return;
+
+                  // A suggestion tap is in progress (iOS Safari blurs here before the
+                  // click). Leave the dropdown mounted so the click can land; if no
+                  // selection refocuses the input shortly, treat it as a real blur.
+                  if (suggestionTapInProgressRef.current) {
+                    suggestionTapInProgressRef.current = false;
+                    setTimeout(() => {
+                      if (document.activeElement !== inputRef.current) closeDropdown();
+                    }, SUGGESTION_TAP_BLUR_GRACE_MS);
+                    return;
+                  }
+
+                  // Focus left the input (e.g., tabbing away)
+                  closeDropdown();
                 }}
                 onKeyDown={handleKeyDown}
                 onPaste={(e) => {
@@ -902,6 +934,12 @@ export default function Home() {
                 isOpen={isDropdownOpen}
                 onSelect={handleSuggestionSelect}
                 onHighlight={handleHighlightChange}
+                onPointerDownOnSuggestion={() => {
+                  suggestionTapInProgressRef.current = true;
+                }}
+                onPointerCancelOnSuggestion={() => {
+                  suggestionTapInProgressRef.current = false;
+                }}
               />
             </div>
             <button
